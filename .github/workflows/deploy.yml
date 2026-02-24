@@ -1,0 +1,63 @@
+name: release vitepress site
+
+on:
+  push:
+    branches: [main-deploy]  # 只有 push 到 main-deploy 分支才会触发
+
+jobs:
+  release-html:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write  # ⚠️ 创建 tag / release 必须
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - uses: actions/setup-node@v3
+        with:
+          node-version: '20'
+
+      - uses: pnpm/action-setup@v2
+        with:
+          version: 9
+
+      # 进入 docs 子目录安装/构建
+      - name: Install and Build
+        run: pnpm install --frozen-lockfile && pnpm docs:build
+
+      - name: Deploy to GitHub Pages
+        uses: JamesIves/github-pages-deploy-action@releases/v4
+        with:
+          token: ${{ secrets.DEPLOY_TOKEN }}   # 同一个 token 即可
+          repository-name: angxuejian/angxuejian.github.io
+          branch: main
+          folder: docs/.vitepress/dist              # VitePress 默认 dist 目录
+          target-folder: pinia-universal-persist  # ⭐B 仓库自己的文件夹
+
+      # 1️⃣ 读取 package.json 里的 version
+      - name: Get version
+        id: version
+        run: |
+          echo "VERSION=v$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+
+      # 2️⃣ 创建 Tag
+      - name: Create git tag
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const tag = '${{ steps.version.outputs.VERSION }}'
+            await github.rest.git.createRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: `refs/tags/${tag}`,
+              sha: context.sha
+            })
+
+      # 3️⃣ 创建 GitHub Release
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.VERSION }}
+          name: Release ${{ steps.version.outputs.VERSION }}
+          generate_release_notes: true
